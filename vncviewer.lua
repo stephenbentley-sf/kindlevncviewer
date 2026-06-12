@@ -73,21 +73,39 @@ local function refreshTimerFunc()
 	-- TODO: find race condition
 	--if not update_x1 then return end
 
-	local x = update_x1
-	local y = update_y1
-	local w = update_x2 - update_x1
-	local h = update_y2 - update_y1
+	local sx = update_x1
+	local sy = update_y1
+	local sw = update_x2 - update_x1
+	local sh = update_y2 - update_y1
+
+	-- Scale the VNC source down 2:1 into the Kindle framebuffer using
+	-- the top-right pixel of each 2x2 source block:
+	--   dest(dx, dy) = source(2*dx + 1, 2*dy)
+	local dx = bit.rshift(sx, 1)
+	local dy = bit.rshift(sy, 1)
+	local dw = bit.rshift(sx + sw + 1, 1) - dx
+	local dh = bit.rshift(sy + sh + 1, 1) - dy
 
 	if debug then
 		io.stdout:write(
-			"eink update ", x, ",", y, " ",
-			w, "x", h, "\n")
+			"eink update ", dx, ",", dy, " ",
+			dw, "x", dh, "\n")
 	end
 
-	fb.bb:blitFrom(rfbFramebuffer,
-		x, y, x, y, w, h, blitfunc)
+	local src_w = rfbFramebuffer:getWidth()
+	local src_h = rfbFramebuffer:getHeight()
+	for j = 0, dh-1 do
+		local src_y = (dy + j) * 2
+		if src_y >= src_h then break end
+		for i = 0, dw-1 do
+			local src_x = (dx + i) * 2 + 1
+			if src_x >= src_w then src_x = src_w - 1 end
+			fb.bb:setPixel(dx + i, dy + j,
+				rfbFramebuffer:getPixel(src_x, src_y))
+		end
+	end
 
-	if do_refresh_full(w, h) then
+	if do_refresh_full(dw, dh) then
 		if debug then
 			io.stdout:write("slow eink refresh\n")
 		end
@@ -96,7 +114,7 @@ local function refreshTimerFunc()
 		if debug then
 			io.stdout:write("fast eink refresh\n")
 		end
-		fb:refresh(0, waveform_default_fast, x, y, w, h)
+		fb:refresh(0, waveform_default_fast, dx, dy, dw, dh)
 	end
 	update_x1 = nil
 end
