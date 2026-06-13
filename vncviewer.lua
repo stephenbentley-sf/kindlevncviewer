@@ -26,8 +26,19 @@ local update_y2 = 0
 local refresh_full_every_256th_pxup = 512
 local refresh_full_ctr = 0
 
--- this is just an ID value
+-- Viewport in VNC-source pixels: we ask the server to send only this
+-- rect (see connect()) and clip any update we receive to it.
+local VIEWPORT_W = 1648
+local VIEWPORT_H = 2160
+
+-- macOS Screen Sharing stops emitting incremental FramebufferUpdates once
+-- a sub-screen updateRect has no dirty pixels inside it. If we go this
+-- many ms without any update, send a non-incremental request to kick it.
+local kick_interval_ms = 100
+
+-- timer IDs
 local TIMER_REFRESH = 10
+local TIMER_KICK = 11
 
 -- constants for screen updates
 local WAVEFORM_MODE_INIT      = 0x0   -- Screen goes to white (clears)
@@ -119,6 +130,18 @@ local function refreshTimerFunc()
 	update_x1 = nil
 end
 
+local function kickServer()
+	if client then
+		rfb.SendFramebufferUpdateRequest(client, 0, 0, VIEWPORT_W, VIEWPORT_H, 0)
+	end
+	evloop.register_timer_in_ms(kick_interval_ms, kickServer, TIMER_KICK)
+end
+
+local function arm_kick()
+	evloop.unregister_timer(TIMER_KICK)
+	evloop.register_timer_in_ms(kick_interval_ms, kickServer, TIMER_KICK)
+end
+
 local function updateFromRFB(client, x, y, w, h)
 	-- this would reset the timer, which we probably do not
 	-- want since this might hold a eink refresh
@@ -131,17 +154,30 @@ local function updateFromRFB(client, x, y, w, h)
 			w, "x", h, "\n")
 	end
 
+	-- clip the update to the viewport; drop anything entirely outside
+	if x >= VIEWPORT_W or y >= VIEWPORT_H then
+		arm_kick()
+		return
+	end
+	local x2 = x + w
+	local y2 = y + h
+	if x2 > VIEWPORT_W then x2 = VIEWPORT_W end
+	if y2 > VIEWPORT_H then y2 = VIEWPORT_H end
+
 	if not update_x1 then
 		update_x1 = x
-		update_x2 = x+w
+		update_x2 = x2
 		update_y1 = y
-		update_y2 = y+h
+		update_y2 = y2
 	else
 		if update_x1 > x then update_x1 = x end
-		if update_x2 < x+w then update_x2 = x+w end
+		if update_x2 < x2 then update_x2 = x2 end
 		if update_y1 > y then update_y1 = y end
-		if update_y2 < y+h then update_y2 = y+h end
+		if update_y2 < y2 then update_y2 = y2 end
 	end
+
+	-- keep pushing the kick deadline out while updates are flowing
+	arm_kick()
 
 	if not evloop.timer_running(TIMER_REFRESH) then
 		evloop.register_timer_in_ms(waitRefresh,
@@ -164,6 +200,12 @@ local function connect()
 	client.GetPassword = passwordCallback
 	client.canHandleNewFBSize = 0
 	client.GotFrameBufferUpdate = updateFromRFB
+
+	-- restrict update requests to a fixed region
+	client.updateRect.x = 0
+	client.updateRect.y = 0
+	client.updateRect.w = VIEWPORT_W
+	client.updateRect.h = VIEWPORT_H
 
 	local argc = ffi.new("int[1]")
 	argc[0] = #arg + 1
@@ -303,6 +345,10 @@ repeat
 	client = connect()
 
 	local running = true
+
+	-- arm the kick before we start polling so we recover even if the
+	-- initial non-incremental response never arrives
+	arm_kick()
 
 	-- register socket handlers
 	evloop.register_fd(client.sock, {
