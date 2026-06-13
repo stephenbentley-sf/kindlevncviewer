@@ -31,9 +31,8 @@ local refresh_full_ctr = 0
 local VIEWPORT_W = 1648
 local VIEWPORT_H = 2160
 
--- macOS Screen Sharing stops emitting incremental FramebufferUpdates once
--- a sub-screen updateRect has no dirty pixels inside it. If we go this
--- many ms without any update, send a non-incremental request to kick it.
+-- macOS Screen Sharing seems to stop emitting incremental FramebufferUpdates for some reason, even when there are dirty pixels in the rect.
+-- So if we go this many ms without any update, send a non-incremental request to kick it.
 local kick_interval_ms = 100
 
 -- timer IDs
