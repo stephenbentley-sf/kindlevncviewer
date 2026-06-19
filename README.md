@@ -3,6 +3,21 @@
 This is a VNC viewer for eReaders.
 Copyright (c) 2013 Hans-Werner Hilse <hilse@web.de>
 
+Forked by me to tweak it to use with Kindle DX Graphite connecting to a MacOS VNC server viewed in portrait. If that matches your needs, then this could be perfect for you. Disclosure: I used claude AI for a lot of the code changes.
+
+I've included the Docker build file. To create the Docker image, run:
+```
+docker build --platform linux/amd64 -t kindlevncviewer-builder .
+```
+
+To run the build, run:
+```
+docker run --rm --platform linux/amd64 \
+  -v "$(pwd)":/build \
+  kindlevncviewer-builder \
+  bash -c "ln -sf README.md README && make ARCH=arm-kindle-linux-gnueabi VERSION=1.0"
+```
+
 It works on the framebuffer, using the einkfb API from e-ink devices (einkfb.h) to do screen refreshes.
 This is based on LibVNCClient, part of the [LibVNCServer project](https://libvnc.github.io/).
 
